@@ -112,7 +112,6 @@ class _HomePageState extends State<HomePage> {
                 PopupMenuButton<String>(
                   onSelected: (v) async {
                     if (v == 'out') await Supabase.instance.client.auth.signOut();
-                    if (v == 'proj' && context.mounted) await pedirLigaProyecto(context, s);
                   },
                   itemBuilder: (_) => [
                     PopupMenuItem(
@@ -120,7 +119,6 @@ class _HomePageState extends State<HomePage> {
                       child: Text(Supabase.instance.client.auth.currentUser?.email ?? '',
                           style: const TextStyle(fontSize: 13)),
                     ),
-                    const PopupMenuItem(value: 'proj', child: Text('Proyecto de Claude')),
                     const PopupMenuItem(value: 'out', child: Text('Cerrar sesión')),
                   ],
                 ),
