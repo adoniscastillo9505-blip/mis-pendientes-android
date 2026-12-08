@@ -5,6 +5,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'claude.dart';
 import 'data.dart';
 import 'editor.dart';
 import 'model.dart';
@@ -87,6 +88,11 @@ class _HomePageState extends State<HomePage> {
                 ),
               ]),
               actions: [
+                IconButton(
+                  tooltip: 'Hablar con Claude',
+                  icon: Icon(Icons.auto_awesome, color: cs.secondary),
+                  onPressed: () => hablarConClaude(context, s),
+                ),
                 PopupMenuButton<String>(
                   onSelected: (v) async {
                     if (v == 'out') await Supabase.instance.client.auth.signOut();

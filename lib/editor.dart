@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'claude.dart';
 import 'data.dart';
 import 'model.dart';
 
@@ -202,7 +203,18 @@ class _EditorState extends State<_Editor> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Notas', border: OutlineInputBorder()),
           ),
-          const SizedBox(height: 16),
+          if (!widget.isNew) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: Icon(Icons.auto_awesome, color: cs.secondary),
+                label: const Text('Preguntarle a Claude'),
+                onPressed: () => preguntarPorTarea(context, widget.store, widget.original),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
           Row(children: [
             if (!widget.isNew)
               TextButton.icon(

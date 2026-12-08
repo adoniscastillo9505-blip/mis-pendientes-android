@@ -46,6 +46,8 @@ mf = main / "AndroidManifest.xml"
 s = mf.read_text()
 if "android.permission.INTERNET" not in s:
     s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+if "<queries>" not in s:
+    s = s.replace("<application", '<queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>\n    <application', 1)
 s = re.sub(r'android:label="[^"]*"', 'android:label="Pendientes"', s, count=1)
 block = """
         <receiver android:name=".TodayWidget" android:exported="true" android:label="Pendientes de hoy">
