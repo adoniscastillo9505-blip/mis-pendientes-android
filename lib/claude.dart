@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'data.dart';
@@ -36,14 +37,87 @@ String _hoy(Store s) {
   return b.toString();
 }
 
-Future<void> _abrir(BuildContext context, String prompt) async {
-  final full = prompt.length > 6000 ? prompt.substring(0, 6000) : prompt;
-  final uri = Uri.https('claude.ai', '/new', {'q': full});
+final _ligaRe = RegExp(r'^https://claude\.ai/project/[A-Za-z0-9-]+');
+
+Future<void> _launch(BuildContext context, Uri uri) async {
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No se pudo abrir Claude. ¿Tienes la app de Claude instalada?')));
   }
+}
+
+/// Pide (o cambia) la liga del proyecto "Pendientes". Devuelve true si quedó guardada.
+Future<bool> pedirLigaProyecto(BuildContext context, Store s) async {
+  final c = TextEditingController(text: s.claudeProject);
+  String? err;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Tu proyecto de Claude'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Abre tu proyecto "Pendientes" en claude.ai, copia la liga de la barra del navegador '
+              '(empieza con https://claude.ai/project/) y pégala aquí.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: c,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              hintText: 'https://claude.ai/project/…',
+              errorText: err,
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: 'Pegar',
+                icon: const Icon(Icons.content_paste),
+                onPressed: () async {
+                  final d = await Clipboard.getData('text/plain');
+                  if (d?.text != null) c.text = d!.text!.trim();
+                },
+              ),
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final m = _ligaRe.firstMatch(c.text.trim());
+              if (m == null) {
+                set(() => err = 'Debe empezar con https://claude.ai/project/');
+                return;
+              }
+              s.setUi(project: m.group(0));
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    ),
+  );
+  return ok == true;
+}
+
+/// Copia el mensaje y abre el proyecto "Pendientes"; sin proyecto, abre un chat nuevo con el mensaje.
+Future<void> _abrir(BuildContext context, Store s, String prompt) async {
+  var full = prompt.length > 6000 ? prompt.substring(0, 6000) : prompt;
+  if (s.claudeProject.isEmpty) {
+    final saved = await pedirLigaProyecto(context, s);
+    if (!context.mounted) return;
+    if (!saved) {
+      full = '$_contexto\n\n$full';
+      await _launch(context, Uri.https('claude.ai', '/new', {'q': full.length > 6000 ? full.substring(0, 6000) : full}));
+      return;
+    }
+  }
+  await Clipboard.setData(ClipboardData(text: full));
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+    duration: Duration(seconds: 6),
+    content: Text('Mensaje copiado. En tu proyecto inicia un chat, mantén presionado → Pegar y envía.'),
+  ));
+  await _launch(context, Uri.parse(s.claudeProject));
 }
 
 /// Botón ✦: escribir a Claude con los pendientes de hoy como contexto.
@@ -52,7 +126,7 @@ Future<void> hablarConClaude(BuildContext context, Store s) {
   void enviar(BuildContext ctx, String txt) {
     if (txt.trim().isEmpty) return;
     Navigator.pop(ctx);
-    _abrir(context, '$_contexto\n\nHoy es ${today()}.\n${_hoy(s)}\n${txt.trim()}');
+    _abrir(context, s, '${txt.trim()}\n\n(Mis pendientes de hoy, ${today()}:)\n${_hoy(s)}');
   }
 
   const ideas = [
@@ -75,7 +149,7 @@ Future<void> hablarConClaude(BuildContext context, Store s) {
           Text('Hablar con Claude', style: Theme.of(ctx).textTheme.titleLarge),
         ]),
         const SizedBox(height: 4),
-        Text('Se abre un chat con Claude con tus pendientes de hoy. Ahí puede cambiarlos por ti.',
+        Text('Se abre tu proyecto Pendientes en Claude con tu mensaje copiado: inicia un chat, pega y envía.',
             style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
         TextField(
@@ -115,7 +189,8 @@ Future<void> hablarConClaude(BuildContext context, Store s) {
 /// Desde el editor: preguntar a Claude sobre una tarea concreta.
 Future<void> preguntarPorTarea(BuildContext context, Store s, Task t) => _abrir(
       context,
-      '$_contexto\n\nHoy es ${today()}. Quiero ayuda con este pendiente:\n${_line(s, t)}'
+      s,
+      'Hoy es ${today()}. Quiero ayuda con este pendiente:\n${_line(s, t)}'
       '${t.notes.isNotEmpty ? '\nNotas: ${t.notes}' : ''}\n\n'
       '¿Cómo lo resuelvo? Si conviene, divídelo en pasos y créalos como pendientes.',
     );

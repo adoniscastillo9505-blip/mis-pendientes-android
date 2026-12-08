@@ -26,6 +26,7 @@ class Store extends ChangeNotifier {
   String space = 'w';
   String view = 'hoy';
   String calMode = 'semana';
+  String claudeProject = ''; // liga del proyecto "Pendientes" en Claude
   Map<String, dynamic> _ui = {};
 
   StreamSubscription? _ts, _gs, _cs;
@@ -68,18 +69,20 @@ class Store extends ChangeNotifier {
       if (ui['space'] is String) space = ui['space'];
       if (ui['view'] is String && const ['hoy', 'calendario', 'proyectos'].contains(ui['view'])) view = ui['view'];
       if (ui['cal'] is String) calMode = ui['cal'];
+      if (ui['claude_project'] is String) claudeProject = ui['claude_project'];
       notifyListeners();
     } catch (_) {}
   }
 
-  void setUi({String? space, String? view, String? cal}) {
+  void setUi({String? space, String? view, String? cal, String? project}) {
+    if (project != null) claudeProject = project;
     if (space != null) this.space = space;
     if (view != null) this.view = view;
     if (cal != null) calMode = cal;
     notifyListeners();
     _uiTimer?.cancel();
     _uiTimer = Timer(const Duration(milliseconds: 1200), () async {
-      _ui = {..._ui, 'space': this.space, 'view': this.view, 'cal': calMode};
+      _ui = {..._ui, 'space': this.space, 'view': this.view, 'cal': calMode, 'claude_project': claudeProject};
       try {
         await db.from('user_config').upsert({
           'user_id': db.auth.currentUser!.id,
