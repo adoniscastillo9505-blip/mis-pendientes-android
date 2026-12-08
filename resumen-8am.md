@@ -8,7 +8,9 @@ Tablas (esquema public):
 
 1. Lee los pendientes no hechos con fecha hasta hoy (hora de Ciudad de México) y los que están "esperando respuesta":
    select (now() at time zone 'America/Mexico_City')::date as hoy, t.title, t.space, t.date, t.time, t.prio, t.status, t.waiting_since, g.name as grupo from public.tasks t left join public.groups g on g.id = t.group_id where not t.done and (t.date <= (now() at time zone 'America/Mexico_City')::date or t.status = 'waiting') order by t.space, t.date, t.time nulls first;
-2. Escribe el resumen (máximo 15 líneas), separado en TRABAJO y PERSONAL. En cada uno, en este orden:
+   Y lo que pasó ayer: lo que se completó y lo que tenía fecha de ayer y quedó sin hacer:
+   select t.title, t.space, t.done, g.name as grupo from public.tasks t left join public.groups g on g.id = t.group_id where (t.done and (t.done_at at time zone 'America/Mexico_City')::date = (now() at time zone 'America/Mexico_City')::date - 1) or (not t.done and t.date = (now() at time zone 'America/Mexico_City')::date - 1) order by t.space, t.done desc;
+2. Escribe el resumen (máximo 20 líneas). Empieza con AYER en dos o tres líneas: cuántos completé (nómbralos si son pocos) y cuáles quedaron sin hacer. Luego sepáralo en TRABAJO y PERSONAL. En cada uno, en este orden:
    - Vencidos: fecha anterior a hoy.
    - Hoy sin hora (checklist), los de prioridad alta primero.
    - Con horario hoy, por hora.

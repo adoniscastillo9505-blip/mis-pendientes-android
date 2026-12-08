@@ -155,3 +155,10 @@ int sortTasks(Task a, Task b) {
   if (pa != pb) return pa - pb;
   return (a.createdAt ?? DateTime(2000)).compareTo(b.createdAt ?? DateTime(2000));
 }
+
+/// Margen inferior para hojas y diálogos: teclado o barra de navegación del sistema.
+double sheetBottom(BuildContext c, [double extra = 16]) {
+  final m = MediaQuery.of(c);
+  final kb = m.viewInsets.bottom, nav = m.viewPadding.bottom;
+  return (kb > nav ? kb : nav) + extra;
+}

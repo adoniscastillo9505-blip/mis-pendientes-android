@@ -22,6 +22,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final s = Store();
   StreamSubscription? _clicks;
+  String? _openId; // tarea tocada en el widget, se abre cuando cargan los datos
 
   @override
   void initState() {
@@ -41,7 +42,16 @@ class _HomePageState extends State<HomePage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => quickAdd(context, s, date: today()));
     } else if (uri.host == 'open') {
       s.setUi(view: 'hoy');
+      _openId = uri.queryParameters['id'];
+      _tryOpen();
     }
+  }
+
+  void _tryOpen() {
+    if (_openId == null || !s.ready) return;
+    final t = s.taskById(_openId!);
+    _openId = null;
+    if (t != null) WidgetsBinding.instance.addPostFrameCallback((_) => openEditor(context, s, t));
   }
 
   @override
@@ -59,8 +69,14 @@ class _HomePageState extends State<HomePage> {
           final work = s.space == 'w';
           final accent = work ? cs.primary : cs.secondary;
           final idx = _views.indexOf(s.view).clamp(0, 2);
-          return Scaffold(
-            appBar: AppBar(
+          _tryOpen();
+          return PopScope(
+            canPop: !s.selecting,
+            onPopInvokedWithResult: (did, _) {
+              if (!did) s.clearSel();
+            },
+            child: Scaffold(
+            appBar: s.selecting ? selectionBar(context, s) : AppBar(
               titleSpacing: 12,
               title: Row(children: [
                 Container(
@@ -134,7 +150,10 @@ class _HomePageState extends State<HomePage> {
             bottomNavigationBar: NavigationBar(
               selectedIndex: idx,
               indicatorColor: accent.withValues(alpha: .18),
-              onDestinationSelected: (i) => s.setUi(view: _views[i]),
+              onDestinationSelected: (i) {
+                s.clearSel();
+                s.setUi(view: _views[i]);
+              },
               destinations: [
                 const NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: 'Hoy'),
                 const NavigationDestination(
@@ -145,9 +164,99 @@ class _HomePageState extends State<HomePage> {
                     label: work ? 'Proyectos' : 'Listas'),
               ],
             ),
-          );
+          ));
         },
       );
+}
+
+// ---------------------------------------------------------------- selección múltiple
+
+AppBar selectionBar(BuildContext context, Store s) {
+  final n = s.selected.length;
+  return AppBar(
+    leading: IconButton(tooltip: 'Cancelar', icon: const Icon(Icons.close), onPressed: s.clearSel),
+    title: Text('$n seleccionado${n == 1 ? '' : 's'}'),
+    actions: [
+      IconButton(
+        tooltip: 'Seleccionar pendientes de hoy',
+        icon: const Icon(Icons.select_all),
+        onPressed: () => s.selectAll(pendingToday(s).map((t) => t.id)),
+      ),
+      IconButton(
+        tooltip: 'Marcar como hechos',
+        icon: const Icon(Icons.done_all),
+        onPressed: () async {
+          final ids = s.selected.toList();
+          s.clearSel();
+          await s.completeMany(ids);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${ids.length} marcados como hechos')));
+          }
+        },
+      ),
+      IconButton(
+        tooltip: 'Mover a otra fecha',
+        icon: const Icon(Icons.event_repeat),
+        onPressed: () => moveSelected(context, s),
+      ),
+    ],
+  );
+}
+
+/// Pendientes de hoy y atrasados (sin hacer) del espacio actual.
+List<Task> pendingToday(Store s) {
+  final td = today();
+  return s.tasks
+      .where((t) => t.space == s.space && !t.done && t.date != null && t.date!.compareTo(td) <= 0)
+      .toList();
+}
+
+Future<void> moveSelected(BuildContext context, Store s) async {
+  final td = today();
+  var lunes = addD(td, 1);
+  while (pd(lunes).weekday != DateTime.monday) {
+    lunes = addD(lunes, 1);
+  }
+  final ids = s.selected.toList();
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: sheetBottom(ctx, 8)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Mover ${ids.length} pendiente${ids.length == 1 ? '' : 's'} a…',
+            style: Theme.of(ctx).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        for (final (v, l, ic) in [
+          (td, 'Hoy', Icons.today),
+          (addD(td, 1), 'Mañana', Icons.wb_sunny_outlined),
+          (addD(td, 2), 'Pasado mañana', Icons.event),
+          (lunes, 'El lunes (${pd(lunes).day}/${pd(lunes).month})', Icons.next_week_outlined),
+          ('pick', 'Elegir fecha…', Icons.calendar_month),
+          ('none', 'Quitar fecha', Icons.event_busy),
+        ])
+          ListTile(leading: Icon(ic), title: Text(l), onTap: () => Navigator.pop(ctx, v)),
+      ]),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  String? date = choice;
+  if (choice == 'none') date = null;
+  if (choice == 'pick') {
+    final now = DateTime.now();
+    final r = await showDatePicker(
+        context: context, initialDate: now, firstDate: DateTime(now.year - 1), lastDate: DateTime(now.year + 5));
+    if (r == null || !context.mounted) return;
+    date = ymd(r);
+  }
+  s.clearSel();
+  final prev = await s.moveTasks(ids, date);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text('${ids.length} movido${ids.length == 1 ? '' : 's'} a ${date == null ? 'sin fecha' : niceDate(date)}'),
+    duration: const Duration(seconds: 6),
+    action: SnackBarAction(label: 'Deshacer', onPressed: () => s.restoreDates(prev)),
+  ));
 }
 
 // ---------------------------------------------------------------- entrada rápida
@@ -174,7 +283,7 @@ Future<void> quickAdd(BuildContext context, Store s, {String? date, String? grou
     isScrollControlled: true,
     useSafeArea: true,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, sheetBottom(ctx)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         TextField(
           controller: c,
@@ -221,10 +330,11 @@ Future<void> quickAdd(BuildContext context, Store s, {String? date, String? grou
 // ---------------------------------------------------------------- fila de tarea
 
 class TaskTile extends StatelessWidget {
-  const TaskTile({super.key, required this.s, required this.t, this.showDate = false, this.showTime = true});
+  const TaskTile(
+      {super.key, required this.s, required this.t, this.showDate = false, this.showTime = true, this.selectable = true});
   final Store s;
   final Task t;
-  final bool showDate, showTime;
+  final bool showDate, showTime, selectable;
 
   @override
   Widget build(BuildContext context) {
@@ -259,8 +369,12 @@ class TaskTile extends StatelessWidget {
       add('esperando ${dayDiff(t.waitingSince!, td)} d', cs.secondary);
     }
 
+    final sel = selectable && s.selected.contains(t.id);
     return ListTile(
+      selected: sel,
+      selectedTileColor: cs.primary.withValues(alpha: .12),
       contentPadding: const EdgeInsets.only(left: 4, right: 12),
+      onLongPress: selectable ? () => s.toggleSel(t.id) : null,
       leading: Checkbox(
         value: t.done,
         shape: const CircleBorder(),
@@ -288,7 +402,7 @@ class TaskTile extends StatelessWidget {
       subtitle: meta.isEmpty
           ? null
           : Text.rich(TextSpan(children: meta), style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-      onTap: () => openEditor(context, s, t),
+      onTap: () => selectable && s.selecting ? s.toggleSel(t.id) : openEditor(context, s, t),
     );
   }
 }
@@ -358,7 +472,21 @@ class _TodayViewState extends State<TodayView> {
         sectionTitle(context, 'Atrasados', color: cs.error),
         for (final t in overdue) TaskTile(s: s, t: t),
       ],
-      sectionTitle(context, 'Por hacer'),
+      sectionTitle(context, 'Por hacer',
+          trailing: pending == 0
+              ? null
+              : TextButton.icon(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  icon: const Icon(Icons.event_repeat, size: 18),
+                  label: const Text('Mover varios'),
+                  onPressed: () => s.selectAll(pendingToday(s).map((t) => t.id)),
+                )),
+      if (s.selecting)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Text('Toca para quitar o agregar. Luego usa el botón de calendario arriba.',
+              style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+        ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
         child: TextField(
@@ -766,10 +894,10 @@ class _List extends StatelessWidget {
     final done = tasks.where((t) => t.done).toList();
     return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
       if (open.isEmpty) emptyNote(context, 'Nada pendiente aquí.'),
-      for (final t in open) TaskTile(s: s, t: t, showDate: true),
+      for (final t in open) TaskTile(s: s, t: t, showDate: true, selectable: false),
       if (done.isNotEmpty) ...[
         sectionTitle(context, 'Hechos (${done.length})'),
-        for (final t in done) TaskTile(s: s, t: t, showDate: true),
+        for (final t in done) TaskTile(s: s, t: t, showDate: true, selectable: false),
       ],
     ]);
   }
@@ -849,7 +977,7 @@ class _Kanban extends StatelessWidget {
   Widget _card(BuildContext context, Task t) => Card(
         margin: const EdgeInsets.symmetric(vertical: 3),
         child: Column(children: [
-          TaskTile(s: s, t: t, showDate: true),
+          TaskTile(s: s, t: t, showDate: true, selectable: false),
           // Mover de columna sin arrastrar
           Align(
             alignment: Alignment.centerRight,

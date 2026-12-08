@@ -108,6 +108,68 @@ class Store extends ChangeNotifier {
     return null;
   }
 
+  // ----- Selección múltiple -----
+  final Set<String> selected = {};
+  bool get selecting => selected.isNotEmpty;
+  void toggleSel(String id) {
+    if (!selected.remove(id)) selected.add(id);
+    notifyListeners();
+  }
+
+  void selectAll(Iterable<String> ids) {
+    selected.addAll(ids);
+    notifyListeners();
+  }
+
+  void clearSel() {
+    if (selected.isEmpty) return;
+    selected.clear();
+    notifyListeners();
+  }
+
+  /// Cambia la fecha de varias tareas de golpe. Devuelve las fechas anteriores (para deshacer).
+  Future<Map<String, String?>> moveTasks(Iterable<String> ids, String? date) async {
+    final list = ids.toList();
+    final prev = <String, String?>{};
+    for (final t in tasks) {
+      if (list.contains(t.id)) {
+        prev[t.id] = t.date;
+        t.date = date;
+      }
+    }
+    notifyListeners();
+    try {
+      await db.from('tasks').update({'date': date}).inFilter('id', list);
+    } catch (e) {
+      _err(e);
+    }
+    return prev;
+  }
+
+  Future<void> restoreDates(Map<String, String?> prev) async {
+    final byDate = <String?, List<String>>{};
+    prev.forEach((id, d) => (byDate[d] ??= []).add(id));
+    for (final e in byDate.entries) {
+      await moveTasks(e.value, e.key);
+    }
+  }
+
+  Future<void> completeMany(Iterable<String> ids) async {
+    final list = ids.toList();
+    for (final t in tasks) {
+      if (list.contains(t.id)) {
+        t.done = true;
+        t.status = 'done';
+      }
+    }
+    notifyListeners();
+    try {
+      await db.from('tasks').update({'done': true}).inFilter('id', list);
+    } catch (e) {
+      _err(e);
+    }
+  }
+
   // ----- Escritura (optimista: se ve al instante y luego se guarda) -----
 
   Future<void> saveTask(Task t) async {

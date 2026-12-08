@@ -59,9 +59,14 @@ class TodayWidgetService : RemoteViewsService() {
       } else {
         v.setViewVisibility(R.id.r_dot, View.INVISIBLE)
       }
-      v.setOnClickFillInIntent(R.id.r_root, Intent().apply {
+      v.setOnClickFillInIntent(R.id.r_check, Intent().apply {
+        putExtra("op", "toggle")
         putExtra("id", o.optString("id"))
         putExtra("done", !done)
+      })
+      v.setOnClickFillInIntent(R.id.r_root, Intent().apply {
+        putExtra("op", "open")
+        putExtra("id", o.optString("id"))
       })
       return v
     }

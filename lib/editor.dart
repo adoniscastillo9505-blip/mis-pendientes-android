@@ -78,7 +78,7 @@ class _EditorState extends State<_Editor> {
     final gs = widget.store.groupsOf(t.space);
     final work = t.space == 'w';
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, sheetBottom(context, 20)),
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(widget.isNew ? 'Nuevo pendiente' : 'Editar pendiente',

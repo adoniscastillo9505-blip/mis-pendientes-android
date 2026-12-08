@@ -66,8 +66,10 @@ class TodayWidget : HomeWidgetProvider() {
       v.setEmptyView(R.id.w_list, R.id.w_empty)
       var flags = PendingIntent.FLAG_UPDATE_CURRENT
       if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
-      val template = Intent(context, WidgetActions::class.java).setAction(WidgetActions.TOGGLE)
-      v.setPendingIntentTemplate(R.id.w_list, PendingIntent.getBroadcast(context, 1, template, flags))
+      // Filas: el circulito marca, el resto de la fila abre la app (vía WidgetClickActivity).
+      val template = Intent(context, WidgetClickActivity::class.java)
+      v.setPendingIntentTemplate(R.id.w_list, PendingIntent.getActivity(context, 1, template, flags))
+      v.setOnClickPendingIntent(R.id.w_root, openApp)
       v.setViewVisibility(R.id.w_empty, if (items.length() == 0) View.VISIBLE else View.GONE)
 
       appWidgetManager.updateAppWidget(id, v)
@@ -155,5 +157,30 @@ class WidgetActions : android.content.BroadcastReceiver() {
       lastAuto = now
       forward(context, "mispendientes://refresh")
     }
+  }
+}
+
+/** Recibe los toques en las filas del widget: marca la tarea o abre la app, y se cierra. */
+class WidgetClickActivity : android.app.Activity() {
+  override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    super.onCreate(savedInstanceState)
+    val id = intent.getStringExtra("id")
+    if (intent.getStringExtra("op") == "toggle" && id != null) {
+      sendBroadcast(Intent(this, WidgetActions::class.java).apply {
+        action = WidgetActions.TOGGLE
+        putExtra("id", id)
+        putExtra("done", intent.getBooleanExtra("done", true))
+      })
+    } else {
+      val sp = HomeWidgetPlugin.getData(this).getString("widget_space", "w") ?: "w"
+      startActivity(Intent(this, MainActivity::class.java).apply {
+        action = HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION
+        data = Uri.parse("mispendientes://open?space=$sp" + if (id != null) "&id=${Uri.encode(id)}" else "")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      })
+    }
+    finish()
+    @Suppress("DEPRECATION")
+    overridePendingTransition(0, 0)
   }
 }

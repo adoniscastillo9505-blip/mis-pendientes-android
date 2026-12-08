@@ -141,7 +141,7 @@ Future<void> hablarConClaude(BuildContext context, Store s) {
     useSafeArea: true,
     showDragHandle: true,
     builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, sheetBottom(ctx)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(Icons.auto_awesome, color: Theme.of(ctx).colorScheme.secondary),

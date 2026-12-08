@@ -57,6 +57,9 @@ block = """
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget_info"/>
         </receiver>
         <receiver android:name=".WidgetActions" android:exported="false"/>
+        <activity android:name=".WidgetClickActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"/>
         <service android:name=".TodayWidgetService" android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS"/>
         <receiver android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver" android:exported="false">
