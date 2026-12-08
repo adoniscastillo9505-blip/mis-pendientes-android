@@ -37,7 +37,7 @@ String _hoy(Store s) {
   return b.toString();
 }
 
-final _ligaRe = RegExp(r'^https://claude\.ai/project/[A-Za-z0-9-]+');
+final _ligaRe = RegExp(r'^https://claude\.ai/\S+');
 
 Future<void> _launch(BuildContext context, Uri uri) async {
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -57,14 +57,14 @@ Future<bool> pedirLigaProyecto(BuildContext context, Store s) async {
       builder: (ctx, set) => AlertDialog(
         title: const Text('Tu proyecto de Claude'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Abre tu proyecto "Pendientes" en claude.ai, copia la liga de la barra del navegador '
-              '(empieza con https://claude.ai/project/) y pégala aquí.'),
+          const Text('Abre tu proyecto o chat "Pendientes" en claude.ai (en Proyectos o en Code), '
+              'copia la liga de la barra del navegador o con "Compartir/Copiar enlace" y pégala aquí.'),
           const SizedBox(height: 12),
           TextField(
             controller: c,
             keyboardType: TextInputType.url,
             decoration: InputDecoration(
-              hintText: 'https://claude.ai/project/…',
+              hintText: 'https://claude.ai/…',
               errorText: err,
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
@@ -82,9 +82,11 @@ Future<bool> pedirLigaProyecto(BuildContext context, Store s) async {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(
             onPressed: () {
-              final m = _ligaRe.firstMatch(c.text.trim());
+              var txt = c.text.trim();
+              if (txt.startsWith('claude.ai/')) txt = 'https://$txt';
+              final m = _ligaRe.firstMatch(txt);
               if (m == null) {
-                set(() => err = 'Debe empezar con https://claude.ai/project/');
+                set(() => err = 'Debe ser una liga de claude.ai (empieza con https://claude.ai/)');
                 return;
               }
               s.setUi(project: m.group(0));
