@@ -1,0 +1,159 @@
+package com.adonis.mis_pendientes
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
+import es.antonborri.home_widget.HomeWidgetBackgroundReceiver
+import es.antonborri.home_widget.HomeWidgetLaunchIntent
+import es.antonborri.home_widget.HomeWidgetPlugin
+import es.antonborri.home_widget.HomeWidgetProvider
+import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Widget "Hoy": lista de pendientes con casillas, como el checklist de Samsung. */
+class TodayWidget : HomeWidgetProvider() {
+
+  override fun onUpdate(
+      context: Context,
+      appWidgetManager: AppWidgetManager,
+      appWidgetIds: IntArray,
+      widgetData: SharedPreferences,
+  ) {
+    val space = widgetData.getString("widget_space", "w") ?: "w"
+    val items = try { JSONArray(widgetData.getString("json_$space", "[]")) } catch (e: Exception) { JSONArray() }
+    var open = 0
+    for (i in 0 until items.length()) if (!items.getJSONObject(i).optBoolean("d")) open++
+    val stale = widgetData.getString("date", "") != today()
+
+    for (id in appWidgetIds) {
+      val v = RemoteViews(context.packageName, R.layout.widget_today)
+      v.setTextViewText(R.id.w_space, if (space == "w") "Trabajo" else "Personal")
+      v.setInt(R.id.w_space, "setBackgroundResource",
+          if (space == "w") R.drawable.widget_chip_work else R.drawable.widget_chip_pers)
+      v.setTextViewText(R.id.w_count,
+          when {
+            stale -> "actualizando…"
+            open == 0 -> "todo al día"
+            open == 1 -> "1 pendiente"
+            else -> "$open pendientes"
+          })
+
+      val openApp = HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java,
+          Uri.parse("mispendientes://open?space=$space"))
+      v.setOnClickPendingIntent(R.id.w_title, openApp)
+      v.setOnClickPendingIntent(R.id.w_count, openApp)
+      v.setOnClickPendingIntent(R.id.w_empty, openApp)
+      v.setOnClickPendingIntent(R.id.w_add, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java,
+          Uri.parse("mispendientes://add?space=$space")))
+      v.setOnClickPendingIntent(R.id.w_space, WidgetActions.pending(context, WidgetActions.SPACE, 2))
+      v.setOnClickPendingIntent(R.id.w_refresh, WidgetActions.pending(context, WidgetActions.REFRESH, 3))
+
+      val svc = Intent(context, TodayWidgetService::class.java).apply {
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+        data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+      }
+      @Suppress("DEPRECATION")
+      v.setRemoteAdapter(R.id.w_list, svc)
+      v.setEmptyView(R.id.w_list, R.id.w_empty)
+      var flags = PendingIntent.FLAG_UPDATE_CURRENT
+      if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
+      val template = Intent(context, WidgetActions::class.java).setAction(WidgetActions.TOGGLE)
+      v.setPendingIntentTemplate(R.id.w_list, PendingIntent.getBroadcast(context, 1, template, flags))
+      v.setViewVisibility(R.id.w_empty, if (items.length() == 0) View.VISIBLE else View.GONE)
+
+      appWidgetManager.updateAppWidget(id, v)
+    }
+    @Suppress("DEPRECATION")
+    appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.w_list)
+
+    // Cambió el día o hace rato que no se sincroniza: pedir datos frescos.
+    val synced = widgetData.getString("synced_at", "0")?.toLongOrNull() ?: 0L
+    if (stale || System.currentTimeMillis() - synced > 30 * 60 * 1000L) {
+      WidgetActions.requestRefresh(context)
+    }
+  }
+
+  companion object {
+    fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    fun redraw(context: Context) {
+      val mgr = AppWidgetManager.getInstance(context)
+      val ids = mgr.getAppWidgetIds(ComponentName(context, TodayWidget::class.java))
+      if (ids.isEmpty()) return
+      context.sendBroadcast(Intent(context, TodayWidget::class.java).apply {
+        action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+      })
+    }
+  }
+}
+
+/** Acciones del widget (no exportado: solo las dispara el propio widget). */
+class WidgetActions : android.content.BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    val prefs = HomeWidgetPlugin.getData(context)
+    when (intent.action) {
+      TOGGLE -> {
+        val id = intent.getStringExtra("id") ?: return
+        val done = intent.getBooleanExtra("done", true)
+        // Se marca al instante en pantalla; luego Dart lo guarda en Supabase.
+        for (sp in listOf("w", "p")) {
+          val key = "json_$sp"
+          val arr = try { JSONArray(prefs.getString(key, "[]")) } catch (e: Exception) { continue }
+          var hit = false
+          for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("id") == id) { o.put("d", done); hit = true }
+          }
+          if (hit) prefs.edit().putString(key, arr.toString()).apply()
+        }
+        TodayWidget.redraw(context)
+        forward(context, "mispendientes://toggle?id=${Uri.encode(id)}&done=${if (done) 1 else 0}")
+      }
+      SPACE -> {
+        val sp = if ((prefs.getString("widget_space", "w") ?: "w") == "w") "p" else "w"
+        prefs.edit().putString("widget_space", sp).apply()
+        TodayWidget.redraw(context)
+      }
+      REFRESH -> forward(context, "mispendientes://refresh")
+    }
+  }
+
+  companion object {
+    const val TOGGLE = "com.adonis.mis_pendientes.TOGGLE"
+    const val SPACE = "com.adonis.mis_pendientes.SPACE"
+    const val REFRESH = "com.adonis.mis_pendientes.REFRESH"
+    private const val BG = "es.antonborri.home_widget.action.BACKGROUND"
+    private var lastAuto = 0L
+
+    fun pending(context: Context, action: String, code: Int): PendingIntent {
+      var flags = PendingIntent.FLAG_UPDATE_CURRENT
+      if (Build.VERSION.SDK_INT >= 23) flags = flags or PendingIntent.FLAG_IMMUTABLE
+      return PendingIntent.getBroadcast(context, code,
+          Intent(context, WidgetActions::class.java).setAction(action), flags)
+    }
+
+    fun forward(context: Context, uri: String) {
+      context.sendBroadcast(Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
+        action = BG
+        data = Uri.parse(uri)
+      })
+    }
+
+    fun requestRefresh(context: Context) {
+      val now = System.currentTimeMillis()
+      if (now - lastAuto < 10 * 60 * 1000L) return
+      lastAuto = now
+      forward(context, "mispendientes://refresh")
+    }
+  }
+}

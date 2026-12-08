@@ -1,0 +1,50 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generar proyecto Android e integrar el widget
+        run: |
+          flutter create --platforms=android --org com.adonis --project-name mis_pendientes .
+          rm -f test/widget_test.dart
+          python3 tool/patch_android.py
+
+      - name: Firma fija (para que cada versión se instale encima de la anterior)
+        run: |
+          mkdir -p ~/.android
+          cp ci/debug.keystore ~/.android/debug.keystore
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter build apk --release
+
+      - name: Publicar APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          cp build/app/outputs/flutter-apk/app-release.apk Pendientes.apk
+          gh release create "$TAG" Pendientes.apk \
+            --title "Pendientes $TAG" \
+            --notes "Descarga Pendientes.apk en el teléfono e instálalo."

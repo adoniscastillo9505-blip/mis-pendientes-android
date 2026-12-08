@@ -1,0 +1,23 @@
+name: mis_pendientes
+description: Mis Pendientes para Android, con widget de pantalla de inicio.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.38.1'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  supabase_flutter: ^2.18.4
+  home_widget: ^0.10.0
+  intl: ^0.20.3
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
