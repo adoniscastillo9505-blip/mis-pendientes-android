@@ -201,9 +201,9 @@ AppBar selectionBar(BuildContext context, Store s) {
   );
 }
 
-/// Pendientes de hoy y atrasados (sin hacer) del espacio actual.
+/// Pendientes del día principal y atrasados (sin hacer) del espacio actual.
 List<Task> pendingToday(Store s) {
-  final td = today();
+  final td = baseDay();
   return s.tasks
       .where((t) => t.space == s.space && !t.done && t.date != null && t.date!.compareTo(td) <= 0)
       .toList();
@@ -436,17 +436,19 @@ class TodayView extends StatefulWidget {
 
 class _TodayViewState extends State<TodayView> {
   final _add = TextEditingController();
-  String? _dia; // null = hoy
+  String? _dia; // null = día principal (hoy, o mañana después de las 8 pm)
 
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
     final cs = Theme.of(context).colorScheme;
     final hoy = today();
-    final td = _dia ?? hoy; // día que se está viendo
-    final esHoy = td == hoy;
+    final base = baseDay();
+    final td = _dia ?? base; // día que se está viendo
+    final esHoy = td == base; // vista principal: incluye lo que quedó atrasado
+    final despuesDe8 = base != hoy;
     final off = dayDiff(hoy, td);
-    final titulo = esHoy
+    final titulo = off == 0
         ? 'Hoy'
         : off == -1
             ? 'Ayer'
@@ -458,7 +460,7 @@ class _TodayViewState extends State<TodayView> {
                   })();
     void ir(int n) => setState(() {
           final d = addD(td, n);
-          _dia = d == hoy ? null : d;
+          _dia = d == base ? null : d;
         });
     final mine = s.tasks.where((t) => t.space == s.space).toList();
     final overdue = esHoy ? (mine.where((t) => t.overdue(td)).toList()..sort(sortTasks)) : <Task>[];
@@ -491,7 +493,9 @@ class _TodayViewState extends State<TodayView> {
           IconButton(tooltip: 'Día siguiente', icon: const Icon(Icons.chevron_right), onPressed: () => ir(1)),
           const Spacer(),
           if (!esHoy)
-            TextButton(onPressed: () => setState(() => _dia = null), child: const Text('Ir a hoy')),
+            TextButton(
+                onPressed: () => setState(() => _dia = null),
+                child: Text(despuesDe8 ? 'Ir a mañana' : 'Ir a hoy')),
         ]),
       ),
       Padding(
@@ -502,7 +506,7 @@ class _TodayViewState extends State<TodayView> {
         ),
       ),
       if (overdue.isNotEmpty) ...[
-        sectionTitle(context, 'Atrasados', color: cs.error),
+        sectionTitle(context, despuesDe8 && esHoy ? 'Quedaron pendientes' : 'Atrasados', color: cs.error),
         for (final t in overdue) TaskTile(s: s, t: t),
       ],
       sectionTitle(context, 'Por hacer',
@@ -530,7 +534,7 @@ class _TodayViewState extends State<TodayView> {
           decoration: InputDecoration(
             isDense: true,
             prefixIcon: const Icon(Icons.add),
-            hintText: esHoy ? 'Agregar a hoy' : 'Agregar a ${titulo.toLowerCase()}',
+            hintText: 'Agregar a ${titulo.toLowerCase()}',
             border: const UnderlineInputBorder(),
           ),
           onSubmitted: (txt) {
@@ -550,7 +554,7 @@ class _TodayViewState extends State<TodayView> {
           },
         ),
       ),
-      if (check.isEmpty) emptyNote(context, esHoy ? 'Nada en la lista de hoy.' : 'Nada para este día.'),
+      if (check.isEmpty) emptyNote(context, off == 0 ? 'Nada en la lista de hoy.' : 'Nada para este día.'),
       for (final t in check) TaskTile(s: s, t: t),
       if (timed.isNotEmpty) ...[
         sectionTitle(context, 'Con horario'),

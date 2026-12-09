@@ -7,10 +7,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'model.dart';
 
-/// Lo que ve el widget: pendientes de hoy y atrasados de un espacio,
+/// Lo que ve el widget en su día principal (hoy, o mañana después de las 8 pm):
+/// pendientes de ese día y lo que quedó sin hacer antes,
 /// primero la lista sin hora y luego los que tienen horario.
 List<Map<String, dynamic>> widgetItems(List<Task> tasks, List<Group> groups, String space) {
-  final t = today();
+  final t = baseDay();
   final items = tasks
       .where((x) => x.space == space && x.date != null && (x.done ? x.date == t : x.date!.compareTo(t) <= 0))
       .toList();
@@ -18,7 +19,7 @@ List<Map<String, dynamic>> widgetItems(List<Task> tasks, List<Group> groups, Str
     if (a.done != b.done) return a.done ? 1 : -1;
     final ha = a.time != null, hb = b.time != null;
     if (ha != hb) return ha ? 1 : -1;
-    final oa = a.overdue(t), ob = b.overdue(t);
+    final oa = a.overdue(today()), ob = b.overdue(today());
     if (oa != ob) return oa ? -1 : 1;
     return sortTasks(a, b);
   });
@@ -36,7 +37,7 @@ List<Map<String, dynamic>> widgetItems(List<Task> tasks, List<Group> groups, Str
             't': x.title,
             'd': x.done,
             'h': x.time ?? '',
-            'o': x.overdue(t),
+            'o': x.overdue(today()),
             'c': color(x.groupId) ?? '',
           })
       .toList();
@@ -62,11 +63,11 @@ List<Map<String, dynamic>> widgetDayItems(List<Task> tasks, List<Group> groups, 
 }
 
 Map<String, dynamic> _days(List<Task> tasks, List<Group> groups, String space) {
-  final t = today();
+  final t = today(), base = baseDay();
   final m = <String, dynamic>{};
   for (var i = -widgetDiasAtras; i <= widgetDiasAdelante; i++) {
-    if (i == 0) continue;
     final d = addD(t, i);
+    if (d == base) continue;
     final it = widgetDayItems(tasks, groups, space, d);
     if (it.isNotEmpty) m[d] = it;
   }
@@ -82,6 +83,7 @@ Future<void> pushWidget(List<Task> tasks, List<Group> groups) async {
     await HomeWidget.saveWidgetData<String>('days_w', jsonEncode(_days(tasks, groups, 'w')));
     await HomeWidget.saveWidgetData<String>('days_p', jsonEncode(_days(tasks, groups, 'p')));
     await HomeWidget.saveWidgetData<String>('date', today());
+    await HomeWidget.saveWidgetData<String>('base', baseDay());
     await HomeWidget.saveWidgetData<String>('synced_at', DateTime.now().millisecondsSinceEpoch.toString());
     await HomeWidget.updateWidget(qualifiedAndroidName: widgetAndroidName);
   } catch (_) {

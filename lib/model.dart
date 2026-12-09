@@ -9,6 +9,15 @@ DateTime pd(String s) {
 }
 
 String today() => ymd(DateTime.now());
+
+/// Hora a partir de la cual "Hoy" pasa a mostrar el día siguiente.
+const horaCambioDia = 20;
+
+/// Día principal que muestran la pantalla Hoy y el widget: hoy, o mañana después de las 8 pm.
+String baseDay() {
+  final n = DateTime.now();
+  return n.hour >= horaCambioDia ? addD(ymd(n), 1) : ymd(n);
+}
 String addD(String d, int n) {
   final x = pd(d);
   return ymd(DateTime(x.year, x.month, x.day + n));
