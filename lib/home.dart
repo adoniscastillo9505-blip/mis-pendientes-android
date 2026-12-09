@@ -527,11 +527,11 @@ class _TodayViewState extends State<TodayView> {
         child: TextField(
           controller: _add,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             isDense: true,
-            prefixIcon: Icon(Icons.add),
+            prefixIcon: const Icon(Icons.add),
             hintText: esHoy ? 'Agregar a hoy' : 'Agregar a ${titulo.toLowerCase()}',
-            border: UnderlineInputBorder(),
+            border: const UnderlineInputBorder(),
           ),
           onSubmitted: (txt) {
             final q = parseQuick(txt, td, s.groupsOf());
