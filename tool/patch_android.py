@@ -46,6 +46,8 @@ mf = main / "AndroidManifest.xml"
 s = mf.read_text()
 if "android.permission.INTERNET" not in s:
     s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+if "android.permission.MODIFY_AUDIO_SETTINGS" not in s:
+    s = s.replace("<application", '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>\n    <application', 1)
 if "android.permission.RECORD_AUDIO" not in s:
     s = s.replace("<application", '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application', 1)
 _q = ('<intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>'
