@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data.dart';
@@ -44,11 +44,11 @@ class _ChatPageState extends State<ChatPage> {
   bool _busy = false;
   String? _error;
 
-  // Voz: dictado y modo conversación (escucha → envía → lee la respuesta → vuelve a escuchar).
-  final _stt = SpeechToText();
+  // Voz: dictado con el reconocedor del sistema y modo conversación
+  // (escucha → envía → lee la respuesta en voz alta → vuelve a escuchar).
+  static const _canal = MethodChannel('mispendientes/voz');
   final _tts = FlutterTts();
-  bool _sttListo = false;
-  String? _locale;
+  bool _ttsListo = false;
   bool _escuchando = false;
   bool _voz = false; // modo conversación
   bool _hablando = false;
@@ -66,77 +66,59 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.inicial != null) _c.text = widget.inicial!;
   }
 
-  Future<bool> _prepararVoz() async {
-    if (_sttListo) return true;
-    _sttListo = await _stt.initialize(
-      onStatus: (st) {
-        if ((st == 'done' || st == 'notListening') && mounted) setState(() => _escuchando = false);
-      },
-      onError: (e) {
-        if (mounted) setState(() => _escuchando = false);
-      },
-    );
-    if (_sttListo) {
-      try {
-        final ls = await _stt.locales();
-        String norm(String x) => x.replaceAll('-', '_').toLowerCase();
-        _locale = (ls.where((l) => norm(l.localeId) == 'es_mx').firstOrNull ??
-                ls.where((l) => norm(l.localeId).startsWith('es')).firstOrNull)
-            ?.localeId;
-      } catch (_) {}
-      await _tts.setLanguage('es-MX');
-      await _tts.setSpeechRate(0.55);
-      await _tts.awaitSpeakCompletion(true);
-    }
-    return _sttListo;
-  }
-
   Future<void> _escuchar() async {
-    if (_busy) return;
-    if (_escuchando) {
-      await _stt.stop();
-      return;
-    }
-    if (!await _prepararVoz()) {
-      setState(() {
-        _voz = false;
-        _error = 'No pude usar el micrófono. Revisa el permiso de micrófono de la app.';
-      });
-      return;
-    }
+    if (_busy || _escuchando) return;
     await _tts.stop();
     setState(() {
       _escuchando = true;
       _hablando = false;
       _error = null;
     });
-    await _stt.listen(
-      localeId: _locale,
-      listenFor: const Duration(seconds: 60),
-      pauseFor: const Duration(seconds: 3),
-      listenOptions: SpeechListenOptions(
-        partialResults: true,
-        cancelOnError: true,
-        listenMode: ListenMode.dictation,
-      ),
-      onResult: (r) {
-        if (!mounted) return;
-        setState(() => _c.text = r.recognizedWords);
-        if (r.finalResult && _voz && r.recognizedWords.trim().isNotEmpty) _enviar();
-      },
-    );
+    String? t;
+    try {
+      t = await _canal.invokeMethod<String>('dictar', {'prompt': _voz ? 'Habla con Claude' : 'Dicta tu mensaje'});
+    } on PlatformException catch (_) {
+      if (mounted) {
+        setState(() {
+          _voz = false;
+          _error = 'Este teléfono no tiene dictado por voz. Instala o activa la app "Google" y vuelve a intentar.';
+        });
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _escuchando = false);
+    if (t == null || t.trim().isEmpty) {
+      if (_voz) setState(() => _voz = false); // si cerró la ventanita o no dijo nada, termina la conversación
+      return;
+    }
+    if (_voz) {
+      await _enviar(t);
+    } else {
+      final prev = _c.text.trim();
+      _c.text = prev.isEmpty ? t : '$prev $t';
+      _c.selection = TextSelection.collapsed(offset: _c.text.length);
+    }
   }
 
   Future<void> _hablar(String t) async {
     final limpio = t.replaceAll(RegExp(r'[*#_`>\[\]]'), '').replaceAll(RegExp(r'\(id [^)]*\)'), '');
+    if (!_ttsListo) {
+      try {
+        await _tts.setLanguage('es-MX');
+        await _tts.setSpeechRate(0.55);
+        await _tts.awaitSpeakCompletion(true);
+      } catch (_) {}
+      _ttsListo = true;
+    }
     setState(() => _hablando = true);
-    await _tts.speak(limpio);
+    try {
+      await _tts.speak(limpio);
+    } catch (_) {}
     if (mounted) setState(() => _hablando = false);
   }
 
   Future<void> _modoVoz() async {
     if (_voz) {
-      await _stt.stop();
       await _tts.stop();
       setState(() {
         _voz = false;
@@ -151,7 +133,6 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
-    _stt.stop();
     _tts.stop();
     _c.dispose();
     _scroll.dispose();
@@ -197,7 +178,7 @@ class _ChatPageState extends State<ChatPage> {
         setState(() => _busy = false);
         _bajar();
         await _hablar(r);
-        if (_voz && mounted && !_escuchando) await _escuchar();
+        if (_voz && mounted) await _escuchar();
       }
     } on FunctionException catch (e) {
       final d = e.details;

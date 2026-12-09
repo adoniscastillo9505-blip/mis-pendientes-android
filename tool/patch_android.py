@@ -50,6 +50,7 @@ if "android.permission.RECORD_AUDIO" not in s:
     s = s.replace("<application", '<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application', 1)
 _q = ('<intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>'
       '<intent><action android:name="android.speech.RecognitionService"/></intent>'
+      '<intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>'
       '<intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>')
 if "android.speech.RecognitionService" not in s:
     if "<queries>" in s:
