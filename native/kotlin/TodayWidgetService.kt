@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import es.antonborri.home_widget.HomeWidgetPlugin
-import org.json.JSONArray
 import org.json.JSONObject
 
 class TodayWidgetService : RemoteViewsService() {
@@ -25,7 +24,7 @@ class TodayWidgetService : RemoteViewsService() {
       val prefs = HomeWidgetPlugin.getData(context)
       val sp = prefs.getString("widget_space", "w") ?: "w"
       items = try {
-        val a = JSONArray(prefs.getString("json_$sp", "[]"))
+        val a = TodayWidget.itemsFor(prefs, sp, TodayWidget.shownDay(prefs))
         (0 until a.length()).map { a.getJSONObject(it) }
       } catch (e: Exception) { emptyList() }
     }

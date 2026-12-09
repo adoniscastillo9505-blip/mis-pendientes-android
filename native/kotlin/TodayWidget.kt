@@ -15,7 +15,9 @@ import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -29,7 +31,9 @@ class TodayWidget : HomeWidgetProvider() {
       widgetData: SharedPreferences,
   ) {
     val space = widgetData.getString("widget_space", "w") ?: "w"
-    val items = try { JSONArray(widgetData.getString("json_$space", "[]")) } catch (e: Exception) { JSONArray() }
+    val day = shownDay(widgetData)
+    val off = diffDays(today(), day)
+    val items = itemsFor(widgetData, space, day)
     var open = 0
     for (i in 0 until items.length()) if (!items.getJSONObject(i).optBoolean("d")) open++
     val stale = widgetData.getString("date", "") != today()
@@ -39,17 +43,25 @@ class TodayWidget : HomeWidgetProvider() {
       v.setTextViewText(R.id.w_space, if (space == "w") "Trabajo" else "Personal")
       v.setInt(R.id.w_space, "setBackgroundResource",
           if (space == "w") R.drawable.widget_chip_work else R.drawable.widget_chip_pers)
+      v.setTextViewText(R.id.w_title, dayLabel(off, day))
       v.setTextViewText(R.id.w_count,
           when {
             stale -> "actualizando…"
-            open == 0 -> "todo al día"
+            open == 0 -> if (off == 0) "todo al día" else if (items.length() > 0) "todo hecho" else "sin pendientes"
             open == 1 -> "1 pendiente"
             else -> "$open pendientes"
           })
+      v.setTextViewText(R.id.w_empty, if (off == 0) "Nada pendiente hoy ✓" else "Nada para este día")
+      v.setOnClickPendingIntent(R.id.w_prev, WidgetActions.pending(context, WidgetActions.PREV, 4))
+      v.setOnClickPendingIntent(R.id.w_next, WidgetActions.pending(context, WidgetActions.NEXT, 5))
+      v.setTextColor(R.id.w_prev, if (off <= -MAX_BACK) 0x40FFFFFF else 0xFFFFFFFF.toInt())
+      v.setTextColor(R.id.w_next, if (off >= MAX_FWD) 0x40FFFFFF else 0xFFFFFFFF.toInt())
 
       val openApp = HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java,
           Uri.parse("mispendientes://open?space=$space"))
-      v.setOnClickPendingIntent(R.id.w_title, openApp)
+      // Tocar el título: si estás viendo otro día, regresa a hoy; si no, abre la app.
+      v.setOnClickPendingIntent(R.id.w_title,
+          if (off != 0) WidgetActions.pending(context, WidgetActions.TODAY, 6) else openApp)
       v.setOnClickPendingIntent(R.id.w_count, openApp)
       v.setOnClickPendingIntent(R.id.w_empty, openApp)
       v.setOnClickPendingIntent(R.id.w_add, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java,
@@ -85,7 +97,49 @@ class TodayWidget : HomeWidgetProvider() {
   }
 
   companion object {
-    fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    const val MAX_BACK = 14
+    const val MAX_FWD = 30
+    private val ymd get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    fun today(): String = ymd.format(Date())
+
+    fun addDays(d: String, n: Int): String {
+      val c = Calendar.getInstance()
+      c.time = ymd.parse(d) ?: Date()
+      c.add(Calendar.DAY_OF_MONTH, n)
+      return ymd.format(c.time)
+    }
+
+    fun diffDays(a: String, b: String): Int {
+      val x = ymd.parse(a) ?: return 0
+      val y = ymd.parse(b) ?: return 0
+      return Math.round((y.time - x.time) / 86400000.0).toInt()
+    }
+
+    /** Día que se está viendo (por defecto, hoy). */
+    fun shownDay(prefs: SharedPreferences): String {
+      val d = prefs.getString("widget_day", "") ?: ""
+      if (d.isEmpty()) return today()
+      val off = diffDays(today(), d)
+      return if (off < -MAX_BACK || off > MAX_FWD) today() else d
+    }
+
+    fun dayLabel(off: Int, day: String): String = when (off) {
+      0 -> "Hoy"
+      -1 -> "Ayer"
+      1 -> "Mañana"
+      else -> {
+        val d = ymd.parse(day) ?: Date()
+        SimpleDateFormat("EEE d MMM", Locale("es", "MX")).format(d).replace(".", "")
+            .replaceFirstChar { it.uppercase() }
+      }
+    }
+
+    /** Pendientes del espacio para ese día: hoy incluye los atrasados. */
+    fun itemsFor(prefs: SharedPreferences, space: String, day: String): JSONArray = try {
+      if (day == today()) JSONArray(prefs.getString("json_$space", "[]"))
+      else JSONObject(prefs.getString("days_$space", "{}") ?: "{}").optJSONArray(day) ?: JSONArray()
+    } catch (e: Exception) { JSONArray() }
 
     fun redraw(context: Context) {
       val mgr = AppWidgetManager.getInstance(context)
@@ -108,15 +162,27 @@ class WidgetActions : android.content.BroadcastReceiver() {
         val id = intent.getStringExtra("id") ?: return
         val done = intent.getBooleanExtra("done", true)
         // Se marca al instante en pantalla; luego Dart lo guarda en Supabase.
-        for (sp in listOf("w", "p")) {
-          val key = "json_$sp"
-          val arr = try { JSONArray(prefs.getString(key, "[]")) } catch (e: Exception) { continue }
+        fun mark(arr: JSONArray): Boolean {
           var hit = false
           for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             if (o.optString("id") == id) { o.put("d", done); hit = true }
           }
-          if (hit) prefs.edit().putString(key, arr.toString()).apply()
+          return hit
+        }
+        for (sp in listOf("w", "p")) {
+          val key = "json_$sp"
+          try {
+            val arr = JSONArray(prefs.getString(key, "[]"))
+            if (mark(arr)) prefs.edit().putString(key, arr.toString()).apply()
+          } catch (_: Exception) {}
+          val dkey = "days_$sp"
+          try {
+            val obj = JSONObject(prefs.getString(dkey, "{}") ?: "{}")
+            var hit = false
+            for (k in obj.keys()) obj.optJSONArray(k)?.let { if (mark(it)) hit = true }
+            if (hit) prefs.edit().putString(dkey, obj.toString()).apply()
+          } catch (_: Exception) {}
         }
         TodayWidget.redraw(context)
         forward(context, "mispendientes://toggle?id=${Uri.encode(id)}&done=${if (done) 1 else 0}")
@@ -124,6 +190,19 @@ class WidgetActions : android.content.BroadcastReceiver() {
       SPACE -> {
         val sp = if ((prefs.getString("widget_space", "w") ?: "w") == "w") "p" else "w"
         prefs.edit().putString("widget_space", sp).apply()
+        TodayWidget.redraw(context)
+      }
+      PREV, NEXT, TODAY -> {
+        val cur = TodayWidget.shownDay(prefs)
+        val t = TodayWidget.today()
+        val nd = when (intent.action) {
+          PREV -> TodayWidget.addDays(cur, -1)
+          NEXT -> TodayWidget.addDays(cur, 1)
+          else -> t
+        }
+        val off = TodayWidget.diffDays(t, nd)
+        if (off < -TodayWidget.MAX_BACK || off > TodayWidget.MAX_FWD) return
+        prefs.edit().putString("widget_day", if (nd == t) "" else nd).apply()
         TodayWidget.redraw(context)
       }
       REFRESH -> forward(context, "mispendientes://refresh")
@@ -134,6 +213,9 @@ class WidgetActions : android.content.BroadcastReceiver() {
     const val TOGGLE = "com.adonis.mis_pendientes.TOGGLE"
     const val SPACE = "com.adonis.mis_pendientes.SPACE"
     const val REFRESH = "com.adonis.mis_pendientes.REFRESH"
+    const val PREV = "com.adonis.mis_pendientes.PREV"
+    const val NEXT = "com.adonis.mis_pendientes.NEXT"
+    const val TODAY = "com.adonis.mis_pendientes.TODAY"
     private const val BG = "es.antonborri.home_widget.action.BACKGROUND"
     private var lastAuto = 0L
 

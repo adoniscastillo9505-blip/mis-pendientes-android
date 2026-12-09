@@ -42,12 +42,45 @@ List<Map<String, dynamic>> widgetItems(List<Task> tasks, List<Group> groups, Str
       .toList();
 }
 
+/// Días que el widget puede mostrar con las flechas (además de hoy).
+const widgetDiasAtras = 14, widgetDiasAdelante = 30;
+
+/// Pendientes de un día concreto (no hoy) para el widget.
+List<Map<String, dynamic>> widgetDayItems(List<Task> tasks, List<Group> groups, String space, String day) {
+  final items = tasks.where((x) => x.space == space && x.date == day).toList()..sort(sortTasks);
+  String? color(String? gid) {
+    for (final g in groups) {
+      if (g.id == gid) return g.color;
+    }
+    return null;
+  }
+
+  return items
+      .take(40)
+      .map((x) => {'id': x.id, 't': x.title, 'd': x.done, 'h': x.time ?? '', 'o': false, 'c': color(x.groupId) ?? ''})
+      .toList();
+}
+
+Map<String, dynamic> _days(List<Task> tasks, List<Group> groups, String space) {
+  final t = today();
+  final m = <String, dynamic>{};
+  for (var i = -widgetDiasAtras; i <= widgetDiasAdelante; i++) {
+    if (i == 0) continue;
+    final d = addD(t, i);
+    final it = widgetDayItems(tasks, groups, space, d);
+    if (it.isNotEmpty) m[d] = it;
+  }
+  return m;
+}
+
 Future<void> pushWidget(List<Task> tasks, List<Group> groups) async {
   try {
     final w = widgetItems(tasks, groups, 'w');
     final p = widgetItems(tasks, groups, 'p');
     await HomeWidget.saveWidgetData<String>('json_w', jsonEncode(w));
     await HomeWidget.saveWidgetData<String>('json_p', jsonEncode(p));
+    await HomeWidget.saveWidgetData<String>('days_w', jsonEncode(_days(tasks, groups, 'w')));
+    await HomeWidget.saveWidgetData<String>('days_p', jsonEncode(_days(tasks, groups, 'p')));
     await HomeWidget.saveWidgetData<String>('date', today());
     await HomeWidget.saveWidgetData<String>('synced_at', DateTime.now().millisecondsSinceEpoch.toString());
     await HomeWidget.updateWidget(qualifiedAndroidName: widgetAndroidName);
@@ -56,10 +89,14 @@ Future<void> pushWidget(List<Task> tasks, List<Group> groups) async {
   }
 }
 
-/// Descarga lo necesario para el widget (hoy, atrasados y proyectos).
+/// Descarga lo necesario para el widget (hoy, atrasados, días cercanos y proyectos).
 Future<void> refreshWidgetFromServer(SupabaseClient db) async {
   final t = today();
-  final rows = await db.from('tasks').select().lte('date', t).or('done.eq.false,date.eq.$t');
+  final rows = await db
+      .from('tasks')
+      .select()
+      .lte('date', addD(t, widgetDiasAdelante))
+      .or('done.eq.false,date.gte.${addD(t, -widgetDiasAtras)}');
   final gs = await db.from('groups').select('id,name,space,color');
   await pushWidget(
     rows.map((r) => Task.fromJson(r)).toList(),

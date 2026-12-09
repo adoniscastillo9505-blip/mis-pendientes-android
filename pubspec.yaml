@@ -1,7 +1,7 @@
 name: mis_pendientes
 description: Mis Pendientes para Android, con widget de pantalla de inicio.
 publish_to: 'none'
-version: 1.4.1+6
+version: 1.5.0+7
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
