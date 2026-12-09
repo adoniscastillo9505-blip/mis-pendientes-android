@@ -116,8 +116,7 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: auth } },
   });
-  const { data: u } = await db.auth.getUser(auth.replace(/^Bearer /, ""));
-  if (!u?.user) return json({ error: "Sesión no válida." }, 401);
+  const usuario = db.auth.getUser(auth.replace(/^Bearer /, "")); // se revisa junto con el contexto
 
   let body: { messages?: { role: string; content: string }[] };
   try {
@@ -136,14 +135,16 @@ Deno.serve(async (req) => {
 
   // --- contexto: grupos, pendientes de hoy/atrasados y memoria ---
   const td = hoy();
-  const [{ data: grupos }, { data: abiertos }, { data: mem }] = await Promise.all([
+  const [{ data: u }, { data: grupos }, { data: abiertos }, { data: mem }] = await Promise.all([
+    usuario,
     db.from("groups").select("id,name,space"),
     db.from("tasks").select("id,title,space,group_id,date,time,prio,status").eq("done", false).lte("date", td)
       .order("date").limit(80),
     db.from("memoria").select("tipo,origen,texto,created_at")
-      .or(`tipo.eq.nota,created_at.gt.${new Date(Date.now() - 14 * 864e5).toISOString()}`)
-      .order("created_at", { ascending: false }).limit(60),
+      .or(`tipo.eq.nota,created_at.gt.${new Date(Date.now() - 7 * 864e5).toISOString()}`)
+      .order("created_at", { ascending: false }).limit(30),
   ]);
+  if (!u?.user) return json({ error: "Sesión no válida." }, 401);
   const gName = new Map((grupos ?? []).map((g) => [g.id, g.name]));
   const linea = (t: Record<string, unknown>) =>
     `- [${t.id}] ${t.title} · ${t.space === "w" ? "Trabajo" : "Personal"}` +
@@ -275,15 +276,16 @@ ${(mem ?? []).map((m) => `- ${m.created_at.slice(0, 10)} ${m.tipo}/${m.origen}: 
         break;
       }
       messages.push({ role: "assistant", content: r.content });
-      const resultados: Anthropic.ToolResultBlockParam[] = [];
-      for (const b of r.content) {
-        if (b.type !== "tool_use") continue;
-        try {
-          resultados.push({ type: "tool_result", tool_use_id: b.id, content: await ejecutar(b.name, (b.input ?? {}) as Record<string, unknown>) });
-        } catch (e) {
-          resultados.push({ type: "tool_result", tool_use_id: b.id, content: `Error: ${(e as Error).message ?? e}`, is_error: true });
-        }
-      }
+      const resultados: Anthropic.ToolResultBlockParam[] = await Promise.all(
+        r.content.filter((b) => b.type === "tool_use").map(async (b) => {
+          const tu = b as Anthropic.ToolUseBlock;
+          try {
+            return { type: "tool_result", tool_use_id: tu.id, content: await ejecutar(tu.name, (tu.input ?? {}) as Record<string, unknown>) };
+          } catch (e) {
+            return { type: "tool_result", tool_use_id: tu.id, content: `Error: ${(e as Error).message ?? e}`, is_error: true };
+          }
+        }),
+      );
       messages.push({ role: "user", content: resultados });
     }
   } catch (e) {
@@ -299,11 +301,15 @@ ${(mem ?? []).map((m) => `- ${m.created_at.slice(0, 10)} ${m.tipo}/${m.origen}: 
 
   // Resumen corto de este intercambio para la memoria compartida.
   const pregunta = historial[historial.length - 1].content;
-  await db.from("memoria").insert({
+  const guardar = db.from("memoria").insert({
     tipo: "conversacion",
     origen: "android",
     texto: `P: ${pregunta.slice(0, 600)}\nR: ${texto.slice(0, 1200)}`,
-  });
+  }).then(() => {});
+  // deno-lint-ignore no-explicit-any
+  const er = (globalThis as any).EdgeRuntime;
+  if (er?.waitUntil) er.waitUntil(guardar);
+  else await guardar;
 
   return json({ text: texto, cambios });
 });
