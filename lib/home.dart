@@ -436,28 +436,63 @@ class TodayView extends StatefulWidget {
 
 class _TodayViewState extends State<TodayView> {
   final _add = TextEditingController();
+  String? _dia; // null = hoy
 
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
     final cs = Theme.of(context).colorScheme;
-    final td = today();
+    final hoy = today();
+    final td = _dia ?? hoy; // día que se está viendo
+    final esHoy = td == hoy;
+    final off = dayDiff(hoy, td);
+    final titulo = esHoy
+        ? 'Hoy'
+        : off == -1
+            ? 'Ayer'
+            : off == 1
+                ? 'Mañana'
+                : (() {
+                    final x = DateFormat("EEE d MMM", 'es').format(pd(td)).replaceAll('.', '');
+                    return '${x[0].toUpperCase()}${x.substring(1)}';
+                  })();
+    void ir(int n) => setState(() {
+          final d = addD(td, n);
+          _dia = d == hoy ? null : d;
+        });
     final mine = s.tasks.where((t) => t.space == s.space).toList();
-    final overdue = mine.where((t) => t.overdue(td)).toList()..sort(sortTasks);
+    final overdue = esHoy ? (mine.where((t) => t.overdue(td)).toList()..sort(sortTasks)) : <Task>[];
     final todays = mine.where((t) => t.date == td).toList()..sort(sortTasks);
     final check = todays.where((t) => t.time == null).toList();
     final timed = todays.where((t) => t.time != null).toList();
-    final waiting = s.space == 'w'
+    final waiting = esHoy && s.space == 'w'
         ? (mine.where((t) => t.status == 'waiting' && !t.done && t.date != td && !t.overdue(td)).toList()
           ..sort((a, b) => (a.waitingSince ?? '').compareTo(b.waitingSince ?? '')))
         : <Task>[];
     final pending = todays.where((t) => !t.done).length + overdue.length;
-    final head = DateFormat("EEEE d 'de' MMMM", 'es').format(DateTime.now());
+    final head = DateFormat("EEEE d 'de' MMMM", 'es').format(pd(td));
 
-    return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+    return GestureDetector(
+      // Deslizar a los lados también cambia de día.
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() > 300) ir(v < 0 ? 1 : -1);
+      },
+      child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Text('Hoy', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+        padding: const EdgeInsets.fromLTRB(4, 8, 16, 0),
+        child: Row(children: [
+          IconButton(tooltip: 'Día anterior', icon: const Icon(Icons.chevron_left), onPressed: () => ir(-1)),
+          GestureDetector(
+            onTap: esHoy ? null : () => setState(() => _dia = null),
+            child: Text(titulo,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+          ),
+          IconButton(tooltip: 'Día siguiente', icon: const Icon(Icons.chevron_right), onPressed: () => ir(1)),
+          const Spacer(),
+          if (!esHoy)
+            TextButton(onPressed: () => setState(() => _dia = null), child: const Text('Ir a hoy')),
+        ]),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -477,7 +512,9 @@ class _TodayViewState extends State<TodayView> {
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                   icon: const Icon(Icons.event_repeat, size: 18),
                   label: const Text('Mover varios'),
-                  onPressed: () => s.selectAll(pendingToday(s).map((t) => t.id)),
+                  onPressed: () => s.selectAll(esHoy
+                      ? pendingToday(s).map((t) => t.id)
+                      : todays.where((t) => !t.done).map((t) => t.id)),
                 )),
       if (s.selecting)
         Padding(
@@ -493,7 +530,7 @@ class _TodayViewState extends State<TodayView> {
           decoration: const InputDecoration(
             isDense: true,
             prefixIcon: Icon(Icons.add),
-            hintText: 'Agregar a hoy',
+            hintText: esHoy ? 'Agregar a hoy' : 'Agregar a ${titulo.toLowerCase()}',
             border: UnderlineInputBorder(),
           ),
           onSubmitted: (txt) {
@@ -513,7 +550,7 @@ class _TodayViewState extends State<TodayView> {
           },
         ),
       ),
-      if (check.isEmpty) emptyNote(context, 'Nada en la lista de hoy.'),
+      if (check.isEmpty) emptyNote(context, esHoy ? 'Nada en la lista de hoy.' : 'Nada para este día.'),
       for (final t in check) TaskTile(s: s, t: t),
       if (timed.isNotEmpty) ...[
         sectionTitle(context, 'Con horario'),
@@ -523,7 +560,8 @@ class _TodayViewState extends State<TodayView> {
         sectionTitle(context, 'Esperando respuesta', color: cs.secondary),
         for (final t in waiting) TaskTile(s: s, t: t, showDate: true),
       ],
-    ]);
+    ]),
+    );
   }
 }
 
