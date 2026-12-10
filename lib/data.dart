@@ -22,7 +22,13 @@ Map<String, dynamic> _taskMap(Task t) => {
       'waiting_since': t.waitingSince,
       'created_at': t.createdAt?.toIso8601String(),
     };
-Map<String, dynamic> _groupMap(Group g) => {...g.toRow(), 'created_at': g.createdAt?.toIso8601String()};
+Map<String, dynamic> _groupMap(Group g) => {
+      ...g.toRow(),
+      'created_at': g.createdAt?.toIso8601String(),
+      'codigo': g.codigo,
+      'cliente': g.cliente,
+      'propuesta': g.propuesta,
+    };
 
 /// Estado de la app: tareas y proyectos en vivo desde Supabase.
 /// Funciona sin conexión: guarda una copia en el teléfono y una cola de cambios

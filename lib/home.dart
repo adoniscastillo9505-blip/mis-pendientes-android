@@ -9,6 +9,7 @@ import 'claude.dart';
 import 'data.dart';
 import 'editor.dart';
 import 'model.dart';
+import 'oc.dart';
 import 'quick.dart';
 
 const _views = ['hoy', 'calendario', 'proyectos'];
@@ -741,64 +742,124 @@ class GroupsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final work = s.space == 'w';
-    final gs = s.groupsOf();
-    final loose = s.tasks.where((t) => t.space == s.space && t.groupId == null && !t.done).length;
-    return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
-        child: Row(children: [
-          Expanded(
-            child: Text(work ? 'Proyectos' : 'Listas',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () => editGroup(context, s, null),
-            icon: const Icon(Icons.add),
-            label: Text(work ? 'Proyecto' : 'Lista'),
-          ),
-        ]),
-      ),
-      if (gs.isEmpty) emptyNote(context, work ? 'Aún no tienes proyectos.' : 'Aún no tienes listas.'),
-      for (final g in gs)
-        Builder(builder: (context) {
-          final ts = s.tasks.where((t) => t.groupId == g.id).toList();
-          final done = ts.where((t) => t.done).length;
-          final open = ts.length - done;
-          return Card(
-            margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-            child: ListTile(
-              leading: CircleAvatar(backgroundColor: hexColor(g.color), radius: 8),
-              title: Text(g.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('$open pendiente${open == 1 ? '' : 's'} · $done hecho${done == 1 ? '' : 's'}'),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: ts.isEmpty ? 0 : done / ts.length,
-                    minHeight: 5,
-                    color: hexColor(g.color),
-                    backgroundColor: cs.surfaceContainerHighest,
-                  ),
+    if (work) OcStore.i.cargarSiHaceFalta();
+    return ListenableBuilder(
+      listenable: OcStore.i,
+      builder: (context, _) {
+        final cs = Theme.of(context).colorScheme;
+        final all = s.groupsOf();
+        final gs = all.where((g) => g.terminado == null).toList();
+        final term = all.where((g) => g.terminado != null).toList()
+          ..sort((a, b) => b.terminado!.compareTo(a.terminado!));
+        // Obras con código primero, de la más nueva a la más vieja.
+        gs.sort((a, b) {
+          if ((a.codigo == null) != (b.codigo == null)) return a.codigo == null ? 1 : -1;
+          if (a.codigo != null) return b.codigo!.compareTo(a.codigo!);
+          return 0;
+        });
+        final loose = s.tasks.where((t) => t.space == s.space && t.groupId == null && !t.done).length;
+        final sinObra = work ? OcStore.i.deObra(null) : <Oc>[];
+        return RefreshIndicator(
+          onRefresh: OcStore.i.load,
+          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+              child: Row(children: [
+                Expanded(
+                  child: Text(work ? 'Proyectos' : 'Listas',
+                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => editGroup(context, s, null),
+                  icon: const Icon(Icons.add),
+                  label: Text(work ? 'Proyecto' : 'Lista'),
                 ),
               ]),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupPage(s: s, groupId: g.id))),
             ),
-          );
-        }),
-      if (loose > 0)
-        Card(
-          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: ListTile(
-            leading: Icon(Icons.inbox_outlined, color: cs.onSurfaceVariant),
-            title: Text(work ? 'Sin proyecto' : 'Sin lista'),
-            subtitle: Text('$loose pendiente${loose == 1 ? '' : 's'}'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupPage(s: s, groupId: null))),
-          ),
-        ),
-    ]);
+            if (all.isEmpty) emptyNote(context, work ? 'Aún no tienes proyectos.' : 'Aún no tienes listas.'),
+            for (final g in gs)
+              Builder(builder: (context) {
+                final ts = s.tasks.where((t) => t.groupId == g.id).toList();
+                final done = ts.where((t) => t.done).length;
+                final open = ts.length - done;
+                final ocs = resumenOcs(OcStore.i.deObra(g.id));
+                final sub = [if (g.cliente != null) g.cliente!, if (g.propuesta != null) g.propuesta!].join(' · ');
+                return Card(
+                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  child: ListTile(
+                    leading: CircleAvatar(backgroundColor: hexColor(g.color), radius: 8),
+                    title: Text(g.titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12)),
+                      Text('$open pendiente${open == 1 ? '' : 's'} · $done hecho${done == 1 ? '' : 's'}'),
+                      if (ocs.isNotEmpty) Text(ocs, style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: ts.isEmpty ? 0 : done / ts.length,
+                          minHeight: 5,
+                          color: hexColor(g.color),
+                          backgroundColor: cs.surfaceContainerHighest,
+                        ),
+                      ),
+                    ]),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupPage(s: s, groupId: g.id))),
+                  ),
+                );
+              }),
+            if (loose > 0)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: ListTile(
+                  leading: Icon(Icons.inbox_outlined, color: cs.onSurfaceVariant),
+                  title: Text(work ? 'Sin proyecto' : 'Sin lista'),
+                  subtitle: Text('$loose pendiente${loose == 1 ? '' : 's'}'),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupPage(s: s, groupId: null))),
+                ),
+              ),
+            if (sinObra.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: ListTile(
+                  leading: Icon(Icons.receipt_long_outlined, color: cs.onSurfaceVariant),
+                  title: const Text('OC sin obra'),
+                  subtitle: Text('${sinObra.length} por asignar'),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SinObraPage(s: s))),
+                ),
+              ),
+            if (term.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    title: Text('${work ? 'Terminados' : 'Terminadas'} · ${term.length}',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: cs.onSurfaceVariant)),
+                    children: [
+                      for (final g in term)
+                        ListTile(
+                          leading: Icon(Icons.check, color: cs.onSurfaceVariant),
+                          title: Text(g.titulo, style: TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                          subtitle: Text([
+                            if (OcStore.i.deObra(g.id).isNotEmpty) '${OcStore.i.deObra(g.id).length} OC',
+                            'terminado ${g.terminado}',
+                          ].join(' · ')),
+                          trailing: OutlinedButton(
+                            onPressed: () => s.saveGroup(g.copyWith(reabrir: true)),
+                            child: const Text('Reabrir'),
+                          ),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupPage(s: s, groupId: g.id))),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ]),
+        );
+      },
+    );
   }
 }
 
@@ -843,7 +904,7 @@ Future<void> editGroup(BuildContext context, Store s, Group? g) async {
   if (ok != true || name.isEmpty) return;
   await s.saveGroup(g == null
       ? Group(id: newId(), name: name, space: s.space, color: color)
-      : (Group(id: g.id, name: name, space: g.space, color: color, createdAt: g.createdAt)));
+      : g.copyWith(name: name, color: color));
 }
 
 class GroupPage extends StatelessWidget {
@@ -853,7 +914,7 @@ class GroupPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: s,
+        listenable: Listenable.merge([s, OcStore.i]),
         builder: (context, _) {
           final cs = Theme.of(context).colorScheme;
           final g = s.groupById(groupId);
@@ -863,24 +924,32 @@ class GroupPage extends StatelessWidget {
           final space = g?.space ?? s.space;
           final work = space == 'w';
           final ts = s.tasks.where((t) => t.space == space && t.groupId == groupId).toList()..sort(sortTasks);
-          final name = g?.name ?? (work ? 'Sin proyecto' : 'Sin lista');
-          return Scaffold(
+          final name = g?.titulo ?? (work ? 'Sin proyecto' : 'Sin lista');
+          // Una obra (con código o con OC) muestra dos pestañas: OC y Pendientes.
+          final nOc = OcStore.i.deObra(groupId).length;
+          final obra = work && g != null && (g.codigo != null || nOc > 0);
+          final open = ts.where((t) => !t.done).length;
+          final page = Scaffold(
             appBar: AppBar(
               title: Row(children: [
                 if (g != null) ...[CircleAvatar(radius: 7, backgroundColor: hexColor(g.color)), const SizedBox(width: 10)],
                 Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
               ]),
+              bottom: obra ? TabBar(tabs: [Tab(text: 'OC ($nOc)'), Tab(text: 'Pendientes ($open)')]) : null,
               actions: [
                 if (g != null)
                   PopupMenuButton<String>(
                     onSelected: (v) async {
                       if (v == 'edit') editGroup(context, s, g);
+                      if (v == 'fin') terminarGrupo(context, s, g);
+                      if (v == 'reabrir') s.saveGroup(g.copyWith(reabrir: true));
                       if (v == 'del') {
                         final yes = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
                             title: Text(work ? '¿Eliminar el proyecto?' : '¿Eliminar la lista?'),
-                            content: Text('Se borran "${g.name}" y sus ${ts.length} tareas. Podrás deshacerlo unos segundos.'),
+                            content: Text('Se borran "${g.name}", sus ${ts.length} tareas'
+                            '${nOc > 0 ? ' y sus $nOc OC' : ''}. Podrás deshacerlo unos segundos.'),
                             actions: [
                               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
                               FilledButton(
@@ -895,15 +964,26 @@ class GroupPage extends StatelessWidget {
                         final messenger = ScaffoldMessenger.of(context);
                         Navigator.pop(context);
                         final (gg, old) = await s.deleteGroup(g);
+                        OcStore.i.quitarDeObra(gg.id);
                         messenger.showSnackBar(SnackBar(
                           content: Text('Eliminado: ${gg.name}${old.isEmpty ? '' : ' y ${old.length} tareas'}'),
                           duration: const Duration(seconds: 6),
-                          action: SnackBarAction(label: 'Deshacer', onPressed: () => s.restoreGroup(gg, old)),
+                          action: SnackBarAction(
+                            label: 'Deshacer',
+                            onPressed: () async {
+                              await s.restoreGroup(gg, old);
+                              // la base devuelve las OC al volver el proyecto; se recargan en cuanto se guarde
+                              Future.delayed(const Duration(seconds: 3), OcStore.i.load);
+                            },
+                          ),
                         ));
                       }
                     },
                     itemBuilder: (_) => [
                       const PopupMenuItem(value: 'edit', child: Text('Cambiar nombre o color')),
+                      g.terminado == null
+                          ? const PopupMenuItem(value: 'fin', child: Text('Dar por terminado'))
+                          : const PopupMenuItem(value: 'reabrir', child: Text('Reabrir')),
                       PopupMenuItem(
                         value: 'del',
                         child: Text(work ? 'Eliminar proyecto' : 'Eliminar lista', style: TextStyle(color: cs.error)),
@@ -918,8 +998,14 @@ class GroupPage extends StatelessWidget {
               onPressed: () => quickAdd(context, s, groupId: groupId),
               child: const Icon(Icons.add),
             ),
-            body: work ? _Kanban(s: s, tasks: ts, groupId: groupId) : _List(s: s, tasks: ts),
+            body: !obra
+                ? (work ? _Kanban(s: s, tasks: ts, groupId: groupId) : _List(s: s, tasks: ts))
+                : TabBarView(children: [
+                    ObraOcs(s: s, g: g),
+                    _Kanban(s: s, tasks: ts, groupId: groupId),
+                  ]),
           );
+          return obra ? DefaultTabController(length: 2, child: page) : page;
         },
       );
 }

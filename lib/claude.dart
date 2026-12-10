@@ -58,6 +58,8 @@ class _ChatPageState extends State<ChatPage> {
     '¿Qué tengo atrasado y qué hago con eso?',
     '¿A quién le doy seguimiento de lo que está esperando respuesta?',
     'Pasa lo que no terminé hoy a mañana.',
+    '¿Qué OC de Transportes Lock faltan por pagar?',
+    'Llegó completa la OC 11407.',
   ];
 
   @override
@@ -218,7 +220,7 @@ class _ChatPageState extends State<ChatPage> {
             child: _chat.isEmpty
                 ? ListView(padding: const EdgeInsets.all(16), children: [
                     Text(
-                        'Pregúntame o pídeme cambios: crear, completar o mover pendientes. '
+                        'Pregúntame o pídeme cambios: crear, completar o mover pendientes, o dime qué OC llegó y qué materiales. '
                         'Veo tus pendientes de hoy y la memoria compartida.',
                         style: TextStyle(color: cs.onSurfaceVariant)),
                     const SizedBox(height: 12),

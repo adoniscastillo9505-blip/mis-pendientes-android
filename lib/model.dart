@@ -140,7 +140,20 @@ class Group {
   String space;
   String color;
   DateTime? createdAt;
-  Group({required this.id, required this.name, this.space = 'w', this.color = '#1d4ed8', this.createdAt});
+  // Obras: código O00xx, cliente Cxxxx, propuesta Pxx (las pone el lector de OC).
+  String? codigo, cliente, propuesta;
+  String? terminado; // fecha en que se dio por terminado; null = activo
+  Group({
+    required this.id,
+    required this.name,
+    this.space = 'w',
+    this.color = '#1d4ed8',
+    this.createdAt,
+    this.codigo,
+    this.cliente,
+    this.propuesta,
+    this.terminado,
+  });
 
   factory Group.fromJson(Map<String, dynamic> j) => Group(
         id: j['id'] as String,
@@ -148,8 +161,27 @@ class Group {
         space: (j['space'] ?? 'w') as String,
         color: (j['color'] ?? '#1d4ed8') as String,
         createdAt: DateTime.tryParse((j['created_at'] ?? '') as String),
+        codigo: j['codigo'] as String?,
+        cliente: j['cliente'] as String?,
+        propuesta: j['propuesta'] as String?,
+        terminado: j['terminado'] as String?,
       );
-  Map<String, dynamic> toRow() => {'id': id, 'name': name, 'space': space, 'color': color};
+  Map<String, dynamic> toRow() => {'id': id, 'name': name, 'space': space, 'color': color, 'terminado': terminado};
+
+  Group copyWith({String? name, String? color, String? terminado, bool reabrir = false}) => Group(
+        id: id,
+        name: name ?? this.name,
+        space: space,
+        color: color ?? this.color,
+        createdAt: createdAt,
+        codigo: codigo,
+        cliente: cliente,
+        propuesta: propuesta,
+        terminado: reabrir ? null : (terminado ?? this.terminado),
+      );
+
+  /// "O0059 · Transportes Lock" para obras; el nombre para lo demás.
+  String get titulo => codigo == null ? name : '$codigo · $name';
 }
 
 int sortTasks(Task a, Task b) {
