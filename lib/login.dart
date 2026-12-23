@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -98,6 +99,7 @@ class _LoginPageState extends State<LoginPage> {
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                       : Text(_signup ? 'Crear cuenta' : 'Entrar'),
                 ),
+                if (!kIsWeb) // en la página web solo se entra con la cuenta que ya existe
                 TextButton(
                   onPressed: _busy ? null : () => setState(() => _signup = !_signup),
                   child: Text(_signup ? 'Ya tengo cuenta' : 'Crear cuenta nueva'),

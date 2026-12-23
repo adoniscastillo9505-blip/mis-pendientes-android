@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -200,6 +201,7 @@ class _ChatPageState extends State<ChatPage> {
       appBar: AppBar(
         title: const Row(children: [Icon(Icons.auto_awesome), SizedBox(width: 8), Text('Claude')]),
         actions: [
+          if (!kIsWeb) // el dictado usa el de Android; en la web se dicta con el micrófono del teclado
           IconButton(
             tooltip: _voz ? 'Terminar conversación por voz' : 'Hablar con Claude (conversación por voz)',
             icon: Icon(_voz ? Icons.headset_off : Icons.headset_mic),
@@ -312,6 +314,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               const SizedBox(width: 4),
+              if (!kIsWeb)
               IconButton(
                 tooltip: 'Dictar',
                 onPressed: _busy ? null : _escuchar,

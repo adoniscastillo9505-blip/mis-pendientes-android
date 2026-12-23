@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:home_widget/home_widget.dart';
@@ -21,7 +22,7 @@ Future<void> main() async {
     anonKey: supabaseAnonKey,
     authOptions: const FlutterAuthClientOptions(detectSessionInUri: false),
   );
-  await HomeWidget.registerInteractivityCallback(widgetCallback);
+  if (!kIsWeb) await HomeWidget.registerInteractivityCallback(widgetCallback); // el widget solo existe en Android
   runApp(const App());
 }
 
@@ -61,6 +62,13 @@ class App extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        // En una pantalla ancha (navegador de la PC) la app se ve como columna centrada.
+        builder: (context, child) => !kIsWeb
+            ? child!
+            : ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: child)),
+              ),
         home: const AuthGate(),
       );
 }

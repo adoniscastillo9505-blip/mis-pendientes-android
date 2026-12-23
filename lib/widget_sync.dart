@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -75,6 +76,7 @@ Map<String, dynamic> _days(List<Task> tasks, List<Group> groups, String space) {
 }
 
 Future<void> pushWidget(List<Task> tasks, List<Group> groups) async {
+  if (kIsWeb) return; // en la página web no hay widget
   try {
     final w = widgetItems(tasks, groups, 'w');
     final p = widgetItems(tasks, groups, 'p');

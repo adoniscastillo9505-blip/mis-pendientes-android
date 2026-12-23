@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:intl/intl.dart';
@@ -29,8 +30,10 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     s.start();
-    HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
-    _clicks = HomeWidget.widgetClicked.listen(_fromWidget);
+    if (!kIsWeb) {
+      HomeWidget.initiallyLaunchedFromHomeWidget().then(_fromWidget);
+      _clicks = HomeWidget.widgetClicked.listen(_fromWidget);
+    }
   }
 
   /// Toques en el widget que abren la app.
